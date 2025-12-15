@@ -1,46 +1,90 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.21;
+pragma solidity ^0.8.0;
 
 contract LicenseChain {
 
     struct License {
-        uint id;
-        string name;
-        string issuedTo;
-        uint issueDate;
-        bool valid;
+        uint256 id;            // license id
+        string businessName;   // business name
+        address issuedTo;      // owner wallet
+        uint256 issueDate;     // issue time
+        uint256 expiryDate;    // expiry time
+        bool isValid;          // active or not
+        bool exists;           // id check
     }
 
-uint public licenseCount = 0;
-mapping(uint => License) public licenses;
+    address public admin;                  // admin wallet
+    uint256 public licenseCount;           // counter
+    mapping(uint256 => License) public licenses; // license data
 
-event LicenseIssued(uint id, string name, string issuedTo);
-event LicenseRevoked(uint id);
+    event LicenseIssued(uint256 id, string name, address to);
+    event LicenseRevoked(uint256 id);
+    event LicenseRenewed(uint256 id, uint256 newExpiry);
+    event OwnershipTransferred(address oldAdmin, address newAdmin);
 
-    // Issue a new license
-function issueLicense(string memory _name, string memory _issuedTo) public {
-     licenseCount++;
-     licenses[licenseCount] = License(licenseCount, _name, _issuedTo, block.timestamp, true);
-     emit LicenseIssued(licenseCount, _name, _issuedTo);
- }
-
-    // Revoke a license
-function revokeLicense(uint _id) public {
-     require(_id > 0 && _id <= licenseCount, "Invalid License ID");
-     licenses[_id].valid = false;
-     emit LicenseRevoked(_id);
+    modifier onlyAdmin() {
+        require(msg.sender == admin, "Only admin");
+        _;
     }
 
-    // Verify a license
-function verifyLicense(uint _id) public view returns (bool) {
-     require(_id > 0 && _id <= licenseCount, "Invalid License ID");
-     return licenses[_id].valid;
+    constructor() {
+        admin = msg.sender;     // set admin
+        licenseCount = 100;     // start id
     }
 
-    // Get license details
-function getLicense(uint _id) public view returns (uint, string memory, string memory, uint, bool) {
-    require(_id > 0 && _id <= licenseCount, "Invalid License ID");
-    License memory lic = licenses[_id];
-    return (lic.id, lic.name, lic.issuedTo, lic.issueDate, lic.valid);
+    function issueLicense(string memory _name, address _to) public onlyAdmin {
+        require(_to != address(0), "Invalid address");
+
+        licenseCount++;
+        licenses[licenseCount] = License(
+            licenseCount,
+            _name,
+            _to,
+            block.timestamp,
+            block.timestamp + 365 days,
+            true,
+            true
+        );
+
+        emit LicenseIssued(licenseCount, _name, _to);
+    }
+
+    function revokeLicense(uint256 _id) public onlyAdmin {
+        require(licenses[_id].exists, "Not found");
+        require(licenses[_id].isValid, "Already revoked");
+
+        licenses[_id].isValid = false; // deactivate
+        emit LicenseRevoked(_id);
+    }
+
+    function renewLicense(uint256 _id) public onlyAdmin {
+        require(licenses[_id].exists, "Not found");
+
+        licenses[_id].expiryDate = block.timestamp + 365 days; // extend
+        licenses[_id].isValid = true;
+
+        emit LicenseRenewed(_id, licenses[_id].expiryDate);
+    }
+
+    function verifyLicense(uint256 _id) public view returns (bool) {
+        return (
+            licenses[_id].exists &&
+            licenses[_id].isValid &&
+            block.timestamp <= licenses[_id].expiryDate
+        );
+    }
+
+    function getLicense(uint256 _id) public view returns (
+        uint256, string memory, address, uint256, uint256, bool
+    ) {
+        require(licenses[_id].exists, "Not found");
+        License memory l = licenses[_id];
+        return (l.id, l.businessName, l.issuedTo, l.issueDate, l.expiryDate, l.isValid);
+    }
+
+    function transferOwnership(address _newAdmin) public onlyAdmin {
+        require(_newAdmin != address(0), "Invalid admin");
+        emit OwnershipTransferred(admin, _newAdmin);
+        admin = _newAdmin; // change admin
     }
 }
